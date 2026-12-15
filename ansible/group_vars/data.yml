@@ -1,6 +1,5 @@
 ---
-docker_filter_ports: "{{ docker_data_ports }}"
-docker_filter_allowed_sources:
-  - "{{ app_bind_ip }}"
-compose_file: compose.data.yaml
-compose_health_timeout: 600
+# Seule la VM app accède aux ports de conteneurs publiés sur la VM data.
+firewall_docker_allowed_sources:
+  - "{{ app_host }}"
+firewall_open_http: false

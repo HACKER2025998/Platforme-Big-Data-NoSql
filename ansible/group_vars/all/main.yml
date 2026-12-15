@@ -1,46 +1,26 @@
 ---
-# Variables communes non secrètes. Adapter ces valeurs à son réseau et ses VM.
-platform_root: /opt/plateforme
-platform_timezone: Etc/UTC
-platform_deploy_user: "{{ ansible_user | default('deploy') }}"
-platform_packages:
-  - ca-certificates
-  - curl
-  - gnupg
-  - python3
-  - python3-debian
-  - python3-docker
+# Valeurs communes non secrètes. Le guide décrit parfois le réseau .56 ;
+# l'inventaire actuellement utilisé dans ce dépôt est en .66.
+plateforme_dir: /opt/plateforme
+lab_subnet: 192.168.66.0/24
+common_service_user: plateforme
 
-docker_apt_arch: amd64
-docker_apt_key_url: https://download.docker.com/linux/ubuntu/gpg
-docker_log_driver: local
-docker_log_options:
-  max-size: 20m
-  max-file: "5"
+# Une seule source de vérité : les adresses viennent de inventory.ini.
+data_host: "{{ hostvars[groups['data'][0]]['ansible_host'] }}"
+app_host: "{{ hostvars[groups['app'][0]]['ansible_host'] }}"
 
-data_bind_ip: "{{ hostvars[groups['data'][0]].ansible_host | default(hostvars[groups['data'][0]].inventory_hostname) }}"
-app_bind_ip: "{{ hostvars[groups['app'][0]].ansible_host | default(hostvars[groups['app'][0]].inventory_hostname) }}"
+# Ports data utilisés par l'application Java.
+data_ports: [27017, 9042, 6379, 9092]
 
-# Adapter à l'adresse/plage réelle du contrôleur avant le premier déploiement.
-firewall_ssh_allowed_cidrs:
-  - 192.168.66.0/24
-firewall_ssh_port: 22
+mongo_root_username: admin
+mongo_app_username: temperature_app
 
-# Les ports publiés par Docker contournent les règles UFW classiques.
-# DOCKER-USER n'autorise les services data que depuis l'IP de la VM app.
-docker_data_ports:
-  - 27017 # MongoDB
-  - 9042  # Cassandra CQL
-  - 6379  # Redis
-  - 9092  # Kafka
-
-# Réseau d'accès au site web sur la VM app. À adapter à votre LAN.
-firewall_web_allowed_cidrs:
-  - 192.168.66.0/24
-firewall_web_port: 80
+# Alias lisibles vers le coffre chiffré.
+mongo_root_password: "{{ vault_mongo_root_password }}"
+mongo_app_password: "{{ vault_mongo_app_password }}"
+cassandra_app_password: "{{ vault_cassandra_app_password }}"
+cassandra_admin_password: "{{ vault_cassandra_admin_password }}"
+redis_password: "{{ vault_redis_password }}"
+cursor_secret: "{{ vault_cursor_secret }}"
 
 backend_readiness_url: http://127.0.0.1:8080/actuator/health/readiness
-web_health_url: "http://{{ app_bind_ip }}:{{ firewall_web_port }}/"
-api_health_url: "http://{{ app_bind_ip }}:{{ firewall_web_port }}/api/v1/capteurs"
-health_retries: 60
-health_delay: 5

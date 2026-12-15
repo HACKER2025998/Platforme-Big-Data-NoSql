@@ -1,11 +1,13 @@
 ---
-# Modèle sans valeurs. Copier/adapter ces variables dans
-# group_vars/all/vault.yml puis chiffrer ce fichier avec ansible-vault.
-vault_mongo_root_username: ""
-vault_mongo_root_password: ""
-vault_mongo_app_username: ""
-vault_mongo_app_password: ""
-vault_cassandra_app_password: ""
-vault_cassandra_admin_password: ""
-vault_redis_password: ""
-vault_cursor_secret: ""
+# Modèle public : ne jamais mettre de vraie valeur dans ce fichier.
+# Le coffre réel group_vars/all/vault.yml est généré/chiffré par le script du guide.
+# Mots de passe DB : 48 caractères hexadécimaux ; secret curseur : 48 caractères.
+vault_mongo_root_password: A_GENERER
+vault_mongo_app_password: A_GENERER
+vault_cassandra_app_password: A_GENERER
+vault_cassandra_admin_password: A_GENERER
+vault_redis_password: A_GENERER
+vault_cursor_secret: A_GENERER
+# Facultatif si les images GHCR sont privées :
+# vault_ghcr_username: TON_COMPTE
+# vault_ghcr_token: TON_JETON_READ_PACKAGES

@@ -1,72 +1,94 @@
 ---
-- name: Vérifier la présence des secrets de données
-  ansible.builtin.assert:
-    that:
-      - vault_mongo_root_password | length >= 16
-      - vault_mongo_app_password | length >= 16
-      - vault_cassandra_app_password | length >= 16
-      - vault_cassandra_admin_password | length >= 16
-      - vault_redis_password | length >= 16
-      - vault_cursor_secret | length >= 32
-    fail_msg: >-
-      Les secrets chiffrés sont absents ou trop courts. Créez group_vars/all/vault.yml
-      avec ansible-vault en vous basant sur vault.example.yml.
-  no_log: true
-  when: vault_mongo_root_password is defined
+- name: Régler vm.max_map_count comme recommandé pour Cassandra
+  ansible.posix.sysctl:
+    name: vm.max_map_count
+    value: '1048575'
+    sysctl_file: /etc/sysctl.d/90-cassandra.conf
+    state: present
+    reload: true
 
-- name: Copier les fichiers d'initialisation de MongoDB et Cassandra
+- name: Copier les scripts d'initialisation MongoDB et Cassandra
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../infra/{{ item }}"
-    dest: "{{ platform_root }}/"
+    dest: "{{ plateforme_dir }}/"
     owner: root
-    group: root
-    mode: preserve
+    group: "{{ common_service_user }}"
+    mode: '0644'
+    directory_mode: '0755'
   loop:
     - mongo
     - cassandra
 
-- name: Copier la configuration Docker Compose de la pile data
+- name: Copier le Compose de la VM data
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../infra/compose.data.yaml"
-    dest: "{{ platform_root }}/compose.yaml"
+    dest: "{{ plateforme_dir }}/compose.yaml"
     owner: root
-    group: root
-    mode: '0644'
+    group: "{{ common_service_user }}"
+    mode: '0640'
 
-- name: Générer le fichier d'environnement privé de la VM data
+- name: Générer l'environnement privé de la VM data
   ansible.builtin.template:
-    src: "{{ playbook_dir }}/../roles/common/templates/deploy.env.j2"
-    dest: "{{ platform_root }}/.env"
+    src: env-data.j2
+    dest: "{{ plateforme_dir }}/.env"
     owner: root
-    group: root
-    mode: '0600'
-  no_log: true
-  when: vault_mongo_root_password is defined
-
-- name: Copier le fichier .env privé du contrôleur si Vault n'est pas configuré
-  ansible.builtin.copy:
-    src: "{{ playbook_dir }}/../.env"
-    dest: "{{ platform_root }}/.env"
-    owner: root
-    group: root
-    mode: '0600'
-  no_log: true
-  when: vault_mongo_root_password is not defined
-
-- name: Définir l'adresse privée de publication des services data
-  ansible.builtin.lineinfile:
-    path: "{{ platform_root }}/.env"
-    regexp: '^DATA_BIND_IP='
-    line: "DATA_BIND_IP={{ data_bind_ip }}"
+    group: "{{ common_service_user }}"
     mode: '0600'
   no_log: true
 
-- name: Démarrer la pile MongoDB, Cassandra, Redis et Kafka
+- name: Démarrer ou mettre à jour la pile data
   community.docker.docker_compose_v2:
-    project_src: "{{ platform_root }}"
-    pull: always
+    project_src: "{{ plateforme_dir }}"
     state: present
-    wait: true
-    wait_timeout: "{{ compose_health_timeout }}"
-  register: data_compose
+    pull: missing
+  register: data_stack_compose
   no_log: true
+  changed_when: >-
+    data_stack_compose.actions
+    | rejectattr('id', 'search', '-init-')
+    | list | length > 0
+
+# Les services init s'arrêtent normalement après avoir créé schémas et topics.
+- name: Attendre la fin des conteneurs d'initialisation
+  ansible.builtin.command:
+    argv:
+      - docker
+      - inspect
+      - "{{ data_stack_project }}-{{ item }}-1"
+  register: data_stack_init
+  changed_when: false
+  until: >-
+    data_stack_init.rc == 0 and
+    (data_stack_init.stdout | from_json)[0]['State']['Status'] == 'exited'
+  retries: "{{ data_stack_wait_retries }}"
+  delay: "{{ data_stack_wait_delay }}"
+  loop: "{{ data_stack_init_services }}"
+  loop_control:
+    label: "{{ item }}"
+
+- name: Vérifier le code de sortie des conteneurs d'initialisation
+  ansible.builtin.assert:
+    that:
+      - (item.stdout | from_json)[0]['State']['ExitCode'] == 0
+    fail_msg: "{{ item.item }} a échoué ; consulter ses logs Compose sur la VM data."
+    quiet: true
+  loop: "{{ data_stack_init.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Attendre que les quatre services data soient healthy
+  ansible.builtin.command:
+    argv:
+      - docker
+      - inspect
+      - "{{ data_stack_project }}-{{ item }}-1"
+  register: data_stack_health
+  changed_when: false
+  until: >-
+    data_stack_health.rc == 0 and
+    (data_stack_health.stdout | from_json)[0]['State'].get('Health', {}).get('Status', '') == 'healthy'
+  retries: "{{ data_stack_wait_retries }}"
+  delay: "{{ data_stack_wait_delay }}"
+  loop: "{{ data_stack_services }}"
+  loop_control:
+    label: "{{ item }}"

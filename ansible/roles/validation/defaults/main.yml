@@ -1,0 +1,16 @@
+---
+validation_compose_dir: "{{ plateforme_dir }}"
+validation_topics:
+  - mesures-temperature
+  - mesures-temperature-dlq
+validation_cassandra_tables:
+  - mesures_par_capteur_jour
+  - derniere_mesure
+validation_mongo_collections:
+  - alertes
+  - capteurs
+  - ingestions
+validation_base_url: "http://{{ app_host }}/api/v1"
+validation_poll_retries: 30
+validation_poll_delay: 3
+validation_report_dir: "{{ playbook_dir }}/../reports"

@@ -1,4 +1,7 @@
 {
-  "log-driver": {{ docker_log_driver | to_json }},
-  "log-opts": {{ docker_log_options | to_nice_json }}
+  "log-driver": "json-file",
+  "log-opts": {
+    "max-size": "{{ docker_log_max_size }}",
+    "max-file": "{{ docker_log_max_file }}"
+  }
 }

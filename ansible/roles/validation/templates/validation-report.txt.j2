@@ -1,7 +1,0 @@
-Validation du déploiement de la plateforme
-Hôte applicatif : {{ inventory_hostname }}
-Date UTC : {{ now(utc=true, fmt='%Y-%m-%d %H:%M:%S') }}
-Backend readiness : HTTP {{ backend_readiness.status }}
-Frontend Nginx : HTTP {{ web_check.status }}
-API GET /api/v1/capteurs : HTTP {{ api_check.status }}
-Résultat : OK

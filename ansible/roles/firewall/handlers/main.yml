@@ -1,6 +1,6 @@
 ---
-- name: Recharger le filtrage Docker
-  ansible.builtin.systemd:
-    name: plateforme-docker-filter.service
+- name: Réappliquer les règles DOCKER-USER
+  ansible.builtin.systemd_service:
+    name: plateforme-docker-user.service
     state: restarted
     daemon_reload: true

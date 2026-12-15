@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Géré par Ansible. Restreint les accès externes aux ports Docker publiés.
+set -euo pipefail
+IFACE="{{ firewall_external_interface }}"
+
+iptables -N DOCKER-USER 2>/dev/null || true
+iptables -F DOCKER-USER
+iptables -A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN
+{% for source in firewall_docker_allowed_sources %}
+iptables -A DOCKER-USER -i "$IFACE" -s {{ source }} -j RETURN
+{% endfor %}
+iptables -A DOCKER-USER -i "$IFACE" -j DROP
+iptables -A DOCKER-USER -j RETURN

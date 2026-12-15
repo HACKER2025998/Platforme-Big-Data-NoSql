@@ -1,0 +1,263 @@
+---
+# Contrôles techniques et accès aux services data depuis la VM app.
+- name: "Réseau : la VM app joint chaque port de la VM data"
+  ansible.builtin.wait_for:
+    host: "{{ data_host }}"
+    port: "{{ item }}"
+    timeout: 10
+  loop: "{{ data_ports }}"
+
+- name: "Java : endpoint liveness"
+  ansible.builtin.uri:
+    url: http://127.0.0.1:8080/actuator/health/liveness
+    status_code: 200
+
+- name: "Java : readiness des dépendances"
+  ansible.builtin.uri:
+    url: "{{ backend_readiness_url }}"
+    status_code: 200
+  register: validation_ready
+  until: validation_ready.status | default(0) == 200
+  retries: 30
+  delay: 5
+
+- name: "Nginx : l'interface React est servie"
+  ansible.builtin.uri:
+    url: "http://{{ app_host }}/"
+    return_content: true
+    status_code: 200
+  register: validation_home
+  failed_when: "'id=\"root\"' not in validation_home.content"
+
+- name: "Nginx : actuator n'est pas exposé au navigateur"
+  ansible.builtin.uri:
+    url: "http://{{ app_host }}/actuator/health"
+    status_code: 404
+
+# UUID et horodatage générés à partir de l'horloge UTC de la VM app.
+- name: Générer des UUID pour les événements et le capteur de validation
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - >-
+        import uuid, datetime;
+        [print(uuid.uuid4()) for _ in range(4)];
+        print(datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='milliseconds').replace('+00:00','Z'))
+  register: validation_ids
+  changed_when: false
+
+- name: Mémoriser les identifiants du parcours de validation
+  ansible.builtin.set_fact:
+    validation_sensor: "TEST-{{ ansible_facts['date_time']['iso8601_basic_short'] }}-{{ validation_ids.stdout_lines[0].split('-')[0] }}"
+    validation_event_high: "{{ validation_ids.stdout_lines[0] }}"
+    validation_event_normal: "{{ validation_ids.stdout_lines[1] }}"
+    validation_event_unknown: "{{ validation_ids.stdout_lines[2] }}"
+    validation_event_invalid: "{{ validation_ids.stdout_lines[3] }}"
+    validation_date: "{{ validation_ids.stdout_lines[4] }}"
+
+- name: "Métier : créer un capteur de test avec un seuil de 40 °C"
+  ansible.builtin.uri:
+    url: "{{ validation_base_url }}/capteurs"
+    method: POST
+    body_format: json
+    body:
+      id: "{{ validation_sensor }}"
+      libelle: Capteur de validation Ansible
+      salle: Recette automatique
+      seuilTemperature: 40
+      actif: true
+    status_code: 201
+
+- name: "Métier : envoyer une mesure de 45,2 °C"
+  ansible.builtin.uri:
+    url: "{{ validation_base_url }}/mesures"
+    method: POST
+    body_format: json
+    body:
+      eventId: "{{ validation_event_high }}"
+      capteurId: "{{ validation_sensor }}"
+      date: "{{ validation_date }}"
+      temperature: 45.2
+    status_code: 202
+
+- name: Attendre le traitement de la mesure élevée
+  ansible.builtin.uri:
+    url: "{{ validation_base_url }}/ingestions/{{ validation_event_high }}"
+    return_content: true
+  register: validation_receipt
+  until: >-
+    validation_receipt.json is defined and
+    validation_receipt.json.processingState in ['PROCESSED', 'FAILED']
+  retries: "{{ validation_poll_retries }}"
+  delay: "{{ validation_poll_delay }}"
+
+- name: Vérifier que le reçu est traité
+  ansible.builtin.assert:
+    that:
+      - validation_receipt.json.processingState == 'PROCESSED'
+    fail_msg: Traitement en échec ; vérifier la DLQ et les logs backend.
+    quiet: true
+
+- name: Lire la dernière mesure du capteur créé
+  ansible.builtin.uri:
+    url: "{{ validation_base_url }}/capteurs/{{ validation_sensor }}/derniere-mesure"
+    return_content: true
+    status_code: 200
+  register: validation_latest
+
+- name: Vérifier la valeur et l'identifiant de la dernière mesure
+  ansible.builtin.assert:
+    that:
+      - validation_latest.json.temperature | float == 45.2
+      - validation_latest.json.eventId | lower == validation_event_high | lower
+    quiet: true
+
+- name: Lire les alertes ouvertes du capteur de test
+  ansible.builtin.uri:
+    url: "{{ validation_base_url }}/alertes?capteurId={{ validation_sensor }}&statut=OPEN"
+    return_content: true
+  register: validation_alerts
+
+- name: Vérifier qu'une seule alerte a été créée
+  ansible.builtin.assert:
+    that:
+      - validation_alerts.json.items | length == 1
+    fail_msg: "{{ validation_alerts.json.total }} alerte(s) trouvée(s), une attendue."
+    quiet: true
+
+- name: Rejouer exactement le même événement
+  ansible.builtin.uri:
+    url: "{{ validation_base_url }}/mesures"
+    method: POST
+    body_format: json
+    body:
+      eventId: "{{ validation_event_high }}"
+      capteurId: "{{ validation_sensor }}"
+      date: "{{ validation_date }}"
+      temperature: 45.2
+    status_code: [200, 202]
+
+- name: "Règle métier : envoyer une mesure normale à 22 °C"
+  ansible.builtin.uri:
+    url: "{{ validation_base_url }}/mesures"
+    method: POST
+    body_format: json
+    body:
+      eventId: "{{ validation_event_normal }}"
+      capteurId: "{{ validation_sensor }}"
+      date: "{{ validation_date }}"
+      temperature: 22.0
+    status_code: 202
+
+- name: Attendre le traitement de la mesure normale
+  ansible.builtin.uri:
+    url: "{{ validation_base_url }}/ingestions/{{ validation_event_normal }}"
+    return_content: true
+  register: validation_receipt_normal
+  until: >-
+    validation_receipt_normal.json is defined and
+    validation_receipt_normal.json.processingState in ['PROCESSED', 'FAILED']
+  retries: "{{ validation_poll_retries }}"
+  delay: "{{ validation_poll_delay }}"
+
+- name: Vérifier le traitement réussi de la mesure normale
+  ansible.builtin.assert:
+    that:
+      - validation_receipt_normal.json.processingState == 'PROCESSED'
+    quiet: true
+
+- name: Relire les alertes ouvertes après le rejeu et la mesure normale
+  ansible.builtin.uri:
+    url: "{{ validation_base_url }}/alertes?capteurId={{ validation_sensor }}&statut=OPEN"
+    return_content: true
+  register: validation_alerts_after
+
+- name: Vérifier qu'il existe toujours une alerte unique
+  ansible.builtin.assert:
+    that:
+      - validation_alerts_after.json.items | length == 1
+    fail_msg: "{{ validation_alerts_after.json.total }} alerte(s) trouvée(s), une attendue."
+    quiet: true
+
+- name: "Règle métier : refuser une température hors plage"
+  ansible.builtin.uri:
+    url: "{{ validation_base_url }}/mesures"
+    method: POST
+    body_format: json
+    body:
+      eventId: "{{ validation_event_invalid }}"
+      capteurId: "{{ validation_sensor }}"
+      date: "{{ validation_date }}"
+      temperature: 150
+    status_code: 400
+
+- name: "Règle métier : refuser un capteur inconnu"
+  ansible.builtin.uri:
+    url: "{{ validation_base_url }}/mesures"
+    method: POST
+    body_format: json
+    body:
+      eventId: "{{ validation_event_unknown }}"
+      capteurId: "INCONNU-{{ ansible_facts['date_time']['epoch'] }}"
+      date: "{{ validation_date }}"
+      temperature: 20
+    status_code: [400, 404, 409, 422]
+
+- name: "Poste : l'API répond via Nginx comme le navigateur"
+  ansible.builtin.uri:
+    url: "{{ validation_base_url }}/capteurs"
+    status_code: 200
+  delegate_to: localhost
+  become: false
+
+- name: "Pare-feu : le poste ne joint pas Redis sur la VM data"
+  ansible.builtin.wait_for:
+    host: "{{ data_host }}"
+    port: 6379
+    state: stopped
+    timeout: 10
+  delegate_to: localhost
+  become: false
+
+- name: Créer le dossier des rapports sur le poste de contrôle
+  ansible.builtin.file:
+    path: "{{ validation_report_dir }}"
+    state: directory
+    mode: '0755'
+  delegate_to: localhost
+  become: false
+  run_once: true
+
+- name: Écrire le rapport JSON de validation
+  ansible.builtin.copy:
+    dest: "{{ validation_report_dir }}/validation-{{ ansible_facts['date_time']['iso8601_basic_short'] }}.json"
+    mode: '0644'
+    content: "{{ validation_report | to_nice_json }}\n"
+  vars:
+    validation_report:
+      resultat: OK
+      date_utc: "{{ validation_date }}"
+      backend_image: "{{ backend_image | default('non fourni') }}"
+      web_image: "{{ web_image | default('non fourni') }}"
+      capteur_test: "{{ validation_sensor }}"
+      evenement_alerte: "{{ validation_event_high }}"
+      evenement_normal: "{{ validation_event_normal }}"
+      controles:
+        - ports data joignables depuis la VM app
+        - liveness et readiness Java
+        - page React disponible et actuator masqué
+        - mesure élevée traitée, dernière valeur et alerte unique
+        - rejeu sans doublon et mesure normale sans alerte
+        - refus des mesures hors plage et du capteur inconnu
+        - API joignable depuis le poste et Redis protégé par le pare-feu
+  delegate_to: localhost
+  become: false
+  run_once: true
+  changed_when: false
+
+- name: Résumer la validation métier
+  ansible.builtin.debug:
+    msg: >-
+      Parcours validé : {{ validation_sensor }}, mesure 45,2 °C traitée,
+      alerte unique créée, rapport JSON dans reports/.

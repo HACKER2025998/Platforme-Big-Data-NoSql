@@ -1,0 +1,108 @@
+---
+- name: "Docker : moteur actif"
+  ansible.builtin.command:
+    argv:
+      - docker
+      - info
+      - --format
+      - "{{ '{{' }}.ServerVersion{{ '}}' }}"
+  register: validation_docker
+  changed_when: false
+
+- name: "Redis : PING authentifié"
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - exec
+      - -T
+      - redis
+      - sh
+      - -c
+      - 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping'
+    chdir: "{{ validation_compose_dir }}"
+  register: validation_redis
+  changed_when: false
+  failed_when: validation_redis.rc != 0 or 'PONG' not in validation_redis.stdout
+
+- name: "MongoDB : compte applicatif et collections disponibles"
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - exec
+      - -T
+      - mongodb
+      - sh
+      - -c
+      - >-
+        mongosh --quiet --username "$MONGO_APP_USERNAME" --password "$MONGO_APP_PASSWORD"
+        --authenticationDatabase temperature temperature
+        --eval "db.getCollectionNames().sort().join(',')"
+    chdir: "{{ validation_compose_dir }}"
+  register: validation_mongo
+  changed_when: false
+  failed_when: >-
+    validation_mongo.rc != 0 or
+    (validation_mongo_collections | difference(validation_mongo.stdout.split(','))) | length > 0
+
+- name: "Cassandra : compte applicatif et tables disponibles"
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - exec
+      - -T
+      - cassandra
+      - sh
+      - -c
+      - cqlsh -u temperature_app -p "$CASSANDRA_APP_PASSWORD" -k temperature -e 'DESCRIBE TABLES'
+    chdir: "{{ validation_compose_dir }}"
+  register: validation_cassandra
+  changed_when: false
+  failed_when: >-
+    validation_cassandra.rc != 0 or
+    (validation_cassandra_tables | reject('in', validation_cassandra.stdout) | list | length > 0)
+  no_log: true
+
+- name: "Kafka : topics métier présents"
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - exec
+      - -T
+      - kafka
+      - /opt/kafka/bin/kafka-topics.sh
+      - --bootstrap-server
+      - localhost:29092
+      - --list
+    chdir: "{{ validation_compose_dir }}"
+  register: validation_kafka
+  changed_when: false
+  failed_when: >-
+    validation_kafka.rc != 0 or
+    (validation_topics | difference(validation_kafka.stdout_lines)) | length > 0
+
+- name: "Volumes : les trois volumes data existent"
+  ansible.builtin.command:
+    argv:
+      - docker
+      - volume
+      - ls
+      - --format
+      - "{{ '{{' }}.Name{{ '}}' }}"
+  register: validation_volumes
+  changed_when: false
+  failed_when: >-
+    ['temperature-data_mongo_data', 'temperature-data_cassandra_data', 'temperature-data_kafka_data']
+    | difference(validation_volumes.stdout_lines) | length > 0
+
+- name: Résumer les contrôles de la VM data
+  ansible.builtin.debug:
+    msg:
+      - "Docker {{ validation_docker.stdout }} actif"
+      - "Redis : {{ validation_redis.stdout | trim }}"
+      - "MongoDB : collections {{ validation_mongo.stdout | trim }}"
+      - "Cassandra : tables {{ validation_cassandra_tables | join(', ') }} présentes"
+      - "Kafka : topics {{ validation_topics | join(', ') }} présents"

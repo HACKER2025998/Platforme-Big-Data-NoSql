@@ -1,38 +1,55 @@
 ---
-- name: Installer les prérequis communs
+- name: Mettre à jour l'index APT au plus une fois par heure
   ansible.builtin.apt:
-    name: "{{ platform_packages }}"
-    state: present
     update_cache: true
     cache_valid_time: 3600
+  changed_when: false
 
-- name: Configurer le fuseau horaire
-  community.general.timezone:
-    name: "{{ platform_timezone }}"
-
-- name: Installer le service de synchronisation horaire
+- name: Installer les paquets communs
   ansible.builtin.apt:
-    name: systemd-timesyncd
+    name: "{{ common_packages }}"
     state: present
 
-- name: Activer la synchronisation horaire
-  ansible.builtin.service:
-    name: systemd-timesyncd
-    state: started
-    enabled: true
+- name: Régler le fuseau horaire en UTC
+  community.general.timezone:
+    name: Etc/UTC
 
-- name: S'assurer que l'utilisateur de déploiement existe
+- name: Vérifier l'état de la synchronisation NTP
+  ansible.builtin.command: timedatectl show -p NTP --value
+  register: common_ntp
+  changed_when: false
+
+- name: Activer NTP si nécessaire
+  ansible.builtin.command: timedatectl set-ntp true
+  when: common_ntp.stdout | trim != 'yes'
+  changed_when: true
+
+- name: Créer le groupe système de la plateforme
+  ansible.builtin.group:
+    name: "{{ common_service_user }}"
+    system: true
+    state: present
+
+- name: Créer le compte système de service sans shell interactif
   ansible.builtin.user:
-    name: "{{ platform_deploy_user }}"
+    name: "{{ common_service_user }}"
+    group: "{{ common_service_user }}"
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
     state: present
-    shell: /bin/bash
-    groups: sudo
-    append: true
 
-- name: Créer le répertoire de l'application
+- name: Autoriser la clé SSH du poste sur le compte Ansible si la clé existe
+  ansible.posix.authorized_key:
+    user: "{{ ansible_user }}"
+    key: "{{ lookup('ansible.builtin.file', common_ssh_public_key_path) }}"
+    state: present
+  when: common_ssh_public_key_path is file
+
+- name: Créer le répertoire de déploiement
   ansible.builtin.file:
-    path: "{{ platform_root }}"
+    path: "{{ plateforme_dir }}"
     state: directory
     owner: root
-    group: root
+    group: "{{ common_service_user }}"
     mode: '0750'

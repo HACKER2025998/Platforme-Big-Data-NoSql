@@ -1,0 +1,6 @@
+---
+firewall_ssh_sources:
+  - "{{ lab_subnet }}"
+firewall_open_http: false
+firewall_docker_allowed_sources: []
+firewall_external_interface: "{{ ansible_facts['default_ipv4']['interface'] }}"

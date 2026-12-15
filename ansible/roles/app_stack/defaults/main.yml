@@ -1,0 +1,3 @@
+---
+app_stack_ready_retries: 60
+app_stack_ready_delay: 5

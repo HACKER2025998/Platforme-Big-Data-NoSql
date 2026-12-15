@@ -1,6 +1,6 @@
 ---
-docker_filter_ports:
-  - "{{ firewall_web_port }}"
-docker_filter_allowed_sources: "{{ firewall_web_allowed_cidrs }}"
-compose_file: compose.app.yaml
-compose_health_timeout: 300
+# Le réseau du laboratoire accède à Nginx. L'accès aux services data est filtré
+# sur la VM data ; cette liste autorise le trafic entrant vers les conteneurs web.
+firewall_docker_allowed_sources:
+  - "{{ lab_subnet }}"
+firewall_open_http: true

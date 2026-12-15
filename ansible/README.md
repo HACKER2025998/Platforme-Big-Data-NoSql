@@ -8,47 +8,45 @@ et `app` (backend Java et frontend Nginx). Le playbook à lancer est `deploy.yml
 ```bash
 cp inventory.example.ini inventory.ini
 # Modifier les adresses et l'utilisateur SSH dans inventory.ini.
-# Adapter les plages autorisées dans group_vars/all/main.yml.
-# Remplacer les références d'image dans releases/exemple.yml par les SHA validés.
+# Adapter lab_subnet dans group_vars/all/main.yml.
+# Créer une release dédiée à partir de releases/exemple.yml.
 ```
 
-`inventory.ini` et les secrets locaux sont ignorés par Git. L'exemple d'inventaire
-du dépôt utilise un réseau privé de laboratoire : vérifiez vos adresses avant
-d'activer UFW, en particulier `firewall_ssh_allowed_cidrs` pour ne pas perdre
-l'accès SSH.
+`inventory.ini` et les fichiers de mot de passe sont ignorés par Git. Le coffre
+`group_vars/all/vault.yml` est chiffré et peut être versionné ; le modèle
+`vault.example.yml` ne contient aucun secret. Vérifie le réseau de l'inventaire
+et `lab_subnet` avant le premier déploiement pour conserver l'accès SSH.
 
 ## Secrets avec Ansible Vault
 
-Les variables chiffrées attendues sont listées dans `vault.example.yml`. Si le
-projet possède déjà un `.env` local, le convertir une fois en coffre Ansible :
+Les variables chiffrées attendues sont listées dans `vault.example.yml`. Pour un
+nouvel environnement, le script génère des secrets de VM indépendants du `.env`
+local et les chiffre directement depuis un flux en mémoire. Le coffre déjà
+présent a conservé les mots de passe de la configuration précédente pour éviter
+une rotation involontaire des accès aux bases.
 
 ```bash
-python3 scripts/env-to-ansible-vault.py
+python3 scripts/create-ansible-vault.py
 ```
 
-Le script crée `group_vars/all/vault.yml` chiffré, ainsi qu'un mot de passe local
-`ansible/.vault_pass` en permissions `0600`. Ces deux fichiers sont ignorés par
-Git. Conserver le mot de passe hors du dépôt et en faire une sauvegarde sûre.
-Pour un nouveau poste, créer le coffre avec `ansible-vault create
-group_vars/all/vault.yml` et protéger son mot de passe hors du dépôt.
-
-Sans coffre local, le playbook conserve la compatibilité avec le `.env` privé à
-la racine, notamment pour le workflow de déploiement existant. Dans ce cas, il
-copie ce fichier vers les VM avec le mode `0600`.
+Le script crée `group_vars/all/vault.yml` chiffré, commitable, et conserve le mot
+de passe hors du dépôt dans `~/.ansible/vault-plateforme.pass` (permissions
+`0600`). Sauvegarder ce mot de passe dans un gestionnaire sûr. Pour le runner CI,
+installer une copie dans `/opt/temperature-secrets/vault-pass`.
 
 ## Installation et déploiement
 
 ```bash
 ansible-galaxy collection install -r requirements.yml
 ansible all -m ping
-ansible-playbook deploy.yml --vault-password-file .vault_pass
+ansible-playbook deploy.yml \
+  -e @../releases/exemple.yml \
+  --vault-password-file ~/.ansible/vault-plateforme.pass
 ```
 
-Sans coffre Vault local, omettre `--vault-password-file`. Les deux variables
-d'image sont lues depuis `../releases/exemple.yml`; les tags doivent être un SHA Git
-de 40 caractères ou un digest `@sha256:`. Le playbook configure Docker, UFW,
+Remplacer `SHA_DU_COMMIT` par un SHA Git validé de 40 caractères. Le playbook configure Docker, UFW,
 filtrage des ports publiés par Docker, les piles Compose et les contrôles de
-santé. Les rapports sont générés dans `reports/`, dossier ignoré par Git.
+santé. Les rapports JSON sont générés dans `../reports/`, dossier ignoré par Git.
 
 ## Rôles
 
@@ -61,7 +59,7 @@ santé. Les rapports sont générés dans `reports/`, dossier ignoré par Git.
 | `app_stack` | Déploiement des images backend Java et frontend Nginx |
 | `validation` | Readiness backend, page web, API capteurs et rapport local |
 
-UFW autorise SSH depuis `firewall_ssh_allowed_cidrs`; le filtrage Docker limite
-les ports data à la VM app et le port web au réseau défini dans
-`firewall_web_allowed_cidrs`. Ajuster ces plages au réseau réel avant le premier
-déploiement. Kafka reste en PLAINTEXT et doit rester sur un réseau privé isolé.
+UFW autorise SSH depuis `lab_subnet`; le filtrage Docker limite les ports data à
+la VM app et le port web au réseau du laboratoire. Ajuster `lab_subnet` à
+l'inventaire réel avant le premier déploiement. Kafka reste en PLAINTEXT et doit
+rester sur un réseau privé isolé.

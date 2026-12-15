@@ -1,40 +1,5 @@
 ---
-- name: Attendre la readiness du backend Java
-  ansible.builtin.uri:
-    url: "{{ backend_readiness_url }}"
-    method: GET
-    status_code: 200
-    return_content: true
-  register: backend_readiness
-  until: backend_readiness.status | default(0) == 200
-  retries: "{{ health_retries }}"
-  delay: "{{ health_delay }}"
-
-- name: Vérifier la page d'accueil Nginx
-  ansible.builtin.uri:
-    url: "{{ web_health_url }}"
-    method: GET
-    status_code: 200
-  register: web_check
-  until: web_check.status | default(0) == 200
-  retries: "{{ health_retries }}"
-  delay: "{{ health_delay }}"
-
-- name: Vérifier le parcours de lecture de l'API des capteurs
-  ansible.builtin.uri:
-    url: "{{ api_health_url }}"
-    method: GET
-    status_code: 200
-    return_content: true
-  register: api_check
-  until: api_check.status | default(0) == 200
-  retries: "{{ health_retries }}"
-  delay: "{{ health_delay }}"
-
-- name: Enregistrer un rapport de validation local
-  ansible.builtin.template:
-    src: validation-report.txt.j2
-    dest: "{{ playbook_dir }}/../reports/{{ inventory_hostname }}-{{ now(utc=true, fmt='%Y%m%dT%H%M%SZ') }}.txt"
-    mode: '0644'
-  delegate_to: localhost
-  become: false
+# Les plays de deploy.yml importent data.yml et app.yml séparément.
+- name: Aucun contrôle direct depuis le rôle main
+  ansible.builtin.debug:
+    msg: Utiliser tasks_from data.yml ou app.yml depuis deploy.yml.

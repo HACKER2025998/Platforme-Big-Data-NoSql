@@ -1,7 +1,9 @@
 ---
-- name: Préparer les deux VM
+# Entrée unique : ansible-playbook deploy.yml -e @../releases/<release>.yml
+- name: Préparer les deux VM (paquets, utilisateurs, Docker, pare-feu)
   hosts: all
   become: true
+  tags: [preparation]
   roles:
     - common
     - docker
@@ -10,14 +12,33 @@
 - name: Déployer la pile de données
   hosts: data
   become: true
+  tags: [data]
   roles:
     - data_stack
 
-- name: Déployer et valider l'application
+- name: Déployer l'application Java et React/Nginx
   hosts: app
   become: true
-  vars_files:
-    - ../releases/exemple.yml
+  tags: [app]
   roles:
     - app_stack
-    - validation
+
+- name: Valider les services de la VM data
+  hosts: data
+  become: true
+  tags: [validation]
+  tasks:
+    - name: Contrôler Docker, les quatre bases et les volumes
+      ansible.builtin.import_role:
+        name: validation
+        tasks_from: data.yml
+
+- name: Valider l'application et le parcours complet d'une mesure
+  hosts: app
+  become: true
+  tags: [validation]
+  tasks:
+    - name: Contrôler Java, Nginx, l'API, le pare-feu et le parcours métier
+      ansible.builtin.import_role:
+        name: validation
+        tasks_from: app.yml

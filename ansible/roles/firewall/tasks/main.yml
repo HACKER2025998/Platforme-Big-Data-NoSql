@@ -1,67 +1,50 @@
 ---
-- name: Installer UFW et iptables
-  ansible.builtin.apt:
-    name:
-      - ufw
-      - iptables
-    state: present
-    update_cache: true
-    cache_valid_time: 3600
-
-- name: Autoriser SSH depuis les plages administratives configurées
-  community.general.ufw:
-    rule: limit
-    direction: in
-    from_ip: "{{ item }}"
-    to_port: "{{ firewall_ssh_port }}"
-    proto: tcp
-  loop: "{{ firewall_ssh_allowed_cidrs }}"
-
-- name: Autoriser le site depuis les réseaux explicitement configurés
+- name: Autoriser SSH avant l'activation du pare-feu
   community.general.ufw:
     rule: allow
-    direction: in
-    from_ip: "{{ item }}"
-    to_port: "{{ firewall_web_port }}"
     proto: tcp
-  loop: "{{ firewall_web_allowed_cidrs }}"
-  when: "'app' in group_names"
+    port: '22'
+    from_ip: "{{ item }}"
+  loop: "{{ firewall_ssh_sources }}"
+
+- name: Autoriser HTTP depuis le réseau du laboratoire
+  community.general.ufw:
+    rule: allow
+    proto: tcp
+    port: '80'
+    from_ip: "{{ lab_subnet }}"
+  when: firewall_open_http | bool
 
 - name: Refuser les connexions entrantes par défaut
   community.general.ufw:
     direction: incoming
-    policy: deny
-
-- name: Autoriser les connexions sortantes par défaut
-  community.general.ufw:
-    direction: outgoing
-    policy: allow
+    default: deny
 
 - name: Activer UFW
   community.general.ufw:
     state: enabled
 
-- name: Installer le script de filtrage des ports Docker
+- name: Installer le script de filtrage DOCKER-USER
   ansible.builtin.template:
-    src: docker-user-filter.sh.j2
-    dest: /usr/local/sbin/plateforme-docker-filter
+    src: docker-user.sh.j2
+    dest: /usr/local/sbin/plateforme-docker-user.sh
     owner: root
     group: root
     mode: '0750'
-  notify: Recharger le filtrage Docker
+  notify: Réappliquer les règles DOCKER-USER
 
-- name: Installer l'unité systemd du filtrage Docker
+- name: Installer le service systemd des règles DOCKER-USER
   ansible.builtin.template:
-    src: docker-filter.service.j2
-    dest: /etc/systemd/system/plateforme-docker-filter.service
+    src: plateforme-docker-user.service.j2
+    dest: /etc/systemd/system/plateforme-docker-user.service
     owner: root
     group: root
     mode: '0644'
-  notify: Recharger le filtrage Docker
+  notify: Réappliquer les règles DOCKER-USER
 
-- name: Activer et appliquer le filtrage des ports publiés par Docker
-  ansible.builtin.systemd:
-    name: plateforme-docker-filter.service
+- name: Activer et démarrer les règles DOCKER-USER
+  ansible.builtin.systemd_service:
+    name: plateforme-docker-user.service
     enabled: true
     state: started
     daemon_reload: true

@@ -1,0 +1,6 @@
+---
+data_stack_project: temperature-data
+data_stack_init_services: [cassandra-init, kafka-init]
+data_stack_services: [mongodb, cassandra, redis, kafka]
+data_stack_wait_retries: 60
+data_stack_wait_delay: 10
