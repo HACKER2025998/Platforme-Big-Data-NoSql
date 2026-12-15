@@ -18,6 +18,12 @@ frontend/dist/
 *.log
 
 ansible/inventory.ini
+ansible/.vault_pass
+ansible/group_vars/all/vault.yml
+
+# Rapports d'exécution Ansible
+reports/*
+!reports/.gitkeep
 
 __pycache__/
 *.pyc

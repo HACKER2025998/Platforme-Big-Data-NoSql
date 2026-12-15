@@ -1,0 +1,14 @@
+[Unit]
+Description=Filtrage des ports publiés par Docker pour la plateforme
+After=docker.service
+Requires=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/plateforme-docker-filter
+ExecReload=/usr/local/sbin/plateforme-docker-filter
+
+[Install]
+WantedBy=multi-user.target

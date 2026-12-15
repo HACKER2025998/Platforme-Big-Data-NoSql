@@ -1,0 +1,11 @@
+---
+# Modèle sans valeurs. Copier/adapter ces variables dans
+# group_vars/all/vault.yml puis chiffrer ce fichier avec ansible-vault.
+vault_mongo_root_username: ""
+vault_mongo_root_password: ""
+vault_mongo_app_username: ""
+vault_mongo_app_password: ""
+vault_cassandra_app_password: ""
+vault_cassandra_admin_password: ""
+vault_redis_password: ""
+vault_cursor_secret: ""

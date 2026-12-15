@@ -1,0 +1,46 @@
+---
+# Variables communes non secrètes. Adapter ces valeurs à son réseau et ses VM.
+platform_root: /opt/plateforme
+platform_timezone: Etc/UTC
+platform_deploy_user: "{{ ansible_user | default('deploy') }}"
+platform_packages:
+  - ca-certificates
+  - curl
+  - gnupg
+  - python3
+  - python3-debian
+  - python3-docker
+
+docker_apt_arch: amd64
+docker_apt_key_url: https://download.docker.com/linux/ubuntu/gpg
+docker_log_driver: local
+docker_log_options:
+  max-size: 20m
+  max-file: "5"
+
+data_bind_ip: "{{ hostvars[groups['data'][0]].ansible_host | default(hostvars[groups['data'][0]].inventory_hostname) }}"
+app_bind_ip: "{{ hostvars[groups['app'][0]].ansible_host | default(hostvars[groups['app'][0]].inventory_hostname) }}"
+
+# Adapter à l'adresse/plage réelle du contrôleur avant le premier déploiement.
+firewall_ssh_allowed_cidrs:
+  - 192.168.66.0/24
+firewall_ssh_port: 22
+
+# Les ports publiés par Docker contournent les règles UFW classiques.
+# DOCKER-USER n'autorise les services data que depuis l'IP de la VM app.
+docker_data_ports:
+  - 27017 # MongoDB
+  - 9042  # Cassandra CQL
+  - 6379  # Redis
+  - 9092  # Kafka
+
+# Réseau d'accès au site web sur la VM app. À adapter à votre LAN.
+firewall_web_allowed_cidrs:
+  - 192.168.66.0/24
+firewall_web_port: 80
+
+backend_readiness_url: http://127.0.0.1:8080/actuator/health/readiness
+web_health_url: "http://{{ app_bind_ip }}:{{ firewall_web_port }}/"
+api_health_url: "http://{{ app_bind_ip }}:{{ firewall_web_port }}/api/v1/capteurs"
+health_retries: 60
+health_delay: 5

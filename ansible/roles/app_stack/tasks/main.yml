@@ -1,0 +1,72 @@
+---
+- name: Vérifier les références d'images immuables
+  ansible.builtin.assert:
+    that:
+      - backend_image is defined
+      - web_image is defined
+      - "'@sha256:' in backend_image or (backend_image | regex_search(':[0-9a-f]{40}$'))"
+      - "'@sha256:' in web_image or (web_image | regex_search(':[0-9a-f]{40}$'))"
+    fail_msg: >-
+      Définissez backend_image et web_image avec un digest SHA-256 ou un tag SHA Git
+      de 40 caractères dans releases/exemple.yml.
+
+- name: Vérifier la présence des secrets applicatifs
+  ansible.builtin.assert:
+    that:
+      - vault_mongo_app_password | length >= 16
+      - vault_cassandra_app_password | length >= 16
+      - vault_redis_password | length >= 16
+      - vault_cursor_secret | length >= 32
+  no_log: true
+  when: vault_mongo_app_password is defined
+
+- name: Copier la configuration Docker Compose de l'application
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../infra/compose.app.yaml"
+    dest: "{{ platform_root }}/compose.yaml"
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Générer le fichier d'environnement privé de la VM app
+  ansible.builtin.template:
+    src: "{{ playbook_dir }}/../roles/common/templates/deploy.env.j2"
+    dest: "{{ platform_root }}/.env"
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  when: vault_mongo_app_password is defined
+
+- name: Copier le fichier .env privé du contrôleur si Vault n'est pas configuré
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../.env"
+    dest: "{{ platform_root }}/.env"
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  when: vault_mongo_app_password is not defined
+
+- name: Définir les adresses et les images dans l'environnement app
+  ansible.builtin.lineinfile:
+    path: "{{ platform_root }}/.env"
+    regexp: '^{{ item.key }}='
+    line: "{{ item.key }}={{ item.value }}"
+    mode: '0600'
+  loop:
+    - {key: DATA_HOST, value: "{{ data_bind_ip }}"}
+    - {key: APP_BIND_IP, value: "{{ app_bind_ip }}"}
+    - {key: BACKEND_IMAGE, value: "{{ backend_image }}"}
+    - {key: WEB_IMAGE, value: "{{ web_image }}"}
+  no_log: true
+
+- name: Déployer le backend Java et le frontend Nginx
+  community.docker.docker_compose_v2:
+    project_src: "{{ platform_root }}"
+    pull: always
+    state: present
+    wait: true
+    wait_timeout: "{{ compose_health_timeout }}"
+  register: app_compose
+  no_log: true

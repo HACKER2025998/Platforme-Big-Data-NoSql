@@ -1,0 +1,72 @@
+---
+- name: Vérifier la présence des secrets de données
+  ansible.builtin.assert:
+    that:
+      - vault_mongo_root_password | length >= 16
+      - vault_mongo_app_password | length >= 16
+      - vault_cassandra_app_password | length >= 16
+      - vault_cassandra_admin_password | length >= 16
+      - vault_redis_password | length >= 16
+      - vault_cursor_secret | length >= 32
+    fail_msg: >-
+      Les secrets chiffrés sont absents ou trop courts. Créez group_vars/all/vault.yml
+      avec ansible-vault en vous basant sur vault.example.yml.
+  no_log: true
+  when: vault_mongo_root_password is defined
+
+- name: Copier les fichiers d'initialisation de MongoDB et Cassandra
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../infra/{{ item }}"
+    dest: "{{ platform_root }}/"
+    owner: root
+    group: root
+    mode: preserve
+  loop:
+    - mongo
+    - cassandra
+
+- name: Copier la configuration Docker Compose de la pile data
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../infra/compose.data.yaml"
+    dest: "{{ platform_root }}/compose.yaml"
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Générer le fichier d'environnement privé de la VM data
+  ansible.builtin.template:
+    src: "{{ playbook_dir }}/../roles/common/templates/deploy.env.j2"
+    dest: "{{ platform_root }}/.env"
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  when: vault_mongo_root_password is defined
+
+- name: Copier le fichier .env privé du contrôleur si Vault n'est pas configuré
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../.env"
+    dest: "{{ platform_root }}/.env"
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  when: vault_mongo_root_password is not defined
+
+- name: Définir l'adresse privée de publication des services data
+  ansible.builtin.lineinfile:
+    path: "{{ platform_root }}/.env"
+    regexp: '^DATA_BIND_IP='
+    line: "DATA_BIND_IP={{ data_bind_ip }}"
+    mode: '0600'
+  no_log: true
+
+- name: Démarrer la pile MongoDB, Cassandra, Redis et Kafka
+  community.docker.docker_compose_v2:
+    project_src: "{{ platform_root }}"
+    pull: always
+    state: present
+    wait: true
+    wait_timeout: "{{ compose_health_timeout }}"
+  register: data_compose
+  no_log: true

@@ -1,0 +1,38 @@
+---
+- name: Installer les prérequis communs
+  ansible.builtin.apt:
+    name: "{{ platform_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Configurer le fuseau horaire
+  community.general.timezone:
+    name: "{{ platform_timezone }}"
+
+- name: Installer le service de synchronisation horaire
+  ansible.builtin.apt:
+    name: systemd-timesyncd
+    state: present
+
+- name: Activer la synchronisation horaire
+  ansible.builtin.service:
+    name: systemd-timesyncd
+    state: started
+    enabled: true
+
+- name: S'assurer que l'utilisateur de déploiement existe
+  ansible.builtin.user:
+    name: "{{ platform_deploy_user }}"
+    state: present
+    shell: /bin/bash
+    groups: sudo
+    append: true
+
+- name: Créer le répertoire de l'application
+  ansible.builtin.file:
+    path: "{{ platform_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0750'
