@@ -1,5 +1,6 @@
 ---
 # Entrée unique : ansible-playbook deploy.yml -e @../releases/<release>.yml
+
 - name: Préparer les deux VM (paquets, utilisateurs, Docker, pare-feu)
   hosts: all
   become: true
@@ -38,7 +39,59 @@
   become: true
   tags: [validation]
   tasks:
-    - name: Contrôler Java, Nginx, l'API, le pare-feu et le parcours métier
+    - name: Exiger des images immuables
+      ansible.builtin.assert:
+        that:
+          - backend_image is defined
+          - web_image is defined
+          - "'@sha256:' in backend_image or
+            backend_image is regex(':[0-9a-f]{40}$')"
+          - "'@sha256:' in web_image or
+            web_image is regex(':[0-9a-f]{40}$')"
+
+    - name: Copier le Compose applicatif
+      ansible.builtin.copy:
+        src: ../infra/compose.app.yaml
+        dest: /opt/plateforme/compose.yaml
+        mode: '0644'
+
+    - name: Définir les adresses et images
+      ansible.builtin.lineinfile:
+        path: /opt/plateforme/.env
+        regexp: '^{{ item.key }}='
+        line: '{{ item.key }}={{ item.value }}'
+      loop:
+        - key: DATA_HOST
+          value: "{{ hostvars[groups['data'][0]].ansible_host }}"
+        - key: APP_BIND_IP
+          value: "{{ ansible_host }}"
+        - key: BACKEND_IMAGE
+          value: "{{ backend_image }}"
+        - key: WEB_IMAGE
+          value: "{{ web_image }}"
+      no_log: true
+
+    - name: Démarrer l'application
+      community.docker.docker_compose_v2:
+        project_src: /opt/plateforme
+        pull: always
+
+    - name: Attendre la readiness privée de Java
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8080/actuator/health/readiness
+        status_code: 200
+      register: readiness
+      until: readiness.status == 200
+      retries: 60
+      delay: 5
+
+    - name: Vérifier l'entrée utilisateur
+      ansible.builtin.uri:
+        url: "http://{{ ansible_host }}/"
+        status_code: 200
+
+    - name: Contrôler Java, Nginx, l'API, le pare-feu
+        et le parcours métier
       ansible.builtin.import_role:
         name: validation
         tasks_from: app.yml
