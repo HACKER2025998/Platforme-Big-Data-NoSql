@@ -3,38 +3,52 @@ on:
   workflow_dispatch:
     inputs:
       commit:
-        description: SHA de 40 caractères des images validées
+        description: SHA complet (40 caractères) des images validées
         required: true
+        type: string
 permissions:
   contents: read
+concurrency:
+  group: deploiement-laboratoire
+  cancel-in-progress: false
 jobs:
   deploy:
     runs-on: [self-hosted, linux, temperature-lab]
     environment: laboratoire
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.commit }}
-      - name: Vérifier les entrées et les secrets du runner
+
+      - name: Vérifier le SHA et les fichiers privés du runner
         env:
           COMMIT: ${{ inputs.commit }}
         run: |
           [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
-          test -f /opt/temperature-secrets/.env
           test -f /opt/temperature-secrets/inventory.ini
-      - name: Préparer les fichiers privés
-        run: |
-          cp /opt/temperature-secrets/.env .env
-          cp /opt/temperature-secrets/inventory.ini ansible/inventory.ini
-          chmod 600 .env ansible/inventory.ini
-      - name: Déployer les images validées
+          test -f /opt/temperature-secrets/vault-pass
+
+      - name: Installer les collections Ansible
+        working-directory: ansible
+        run: ansible-galaxy collection install -r requirements.yml
+
+      - name: Déployer et valider les images de ce commit
         env:
           COMMIT: ${{ inputs.commit }}
         working-directory: ansible
         run: |
-          ansible-galaxy collection install -r requirements.yml
           repo="${GITHUB_REPOSITORY,,}"
-          ansible-playbook deploy.yml -e "backend_image=ghcr.io/$repo-backend:$COMMIT" -e "web_image=ghcr.io/$repo-frontend:$COMMIT"
-      - name: Retirer les copies de secrets
+          ansible-playbook deploy.yml \
+            -i /opt/temperature-secrets/inventory.ini \
+            --vault-password-file /opt/temperature-secrets/vault-pass \
+            -e "backend_image=ghcr.io/${repo}-backend:${COMMIT}" \
+            -e "web_image=ghcr.io/${repo}-frontend:${COMMIT}"
+
+      - name: Conserver le rapport de validation
         if: always()
-        run: rm -f .env ansible/inventory.ini
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapport-deploiement-${{ inputs.commit }}
+          path: reports/
+          if-no-files-found: warn

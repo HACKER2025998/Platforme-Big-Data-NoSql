@@ -18,8 +18,7 @@ frontend/dist/
 *.log
 
 ansible/inventory.ini
-ansible/.vault_pass
-ansible/group_vars/all/vault.yml
+*.pass
 
 # Rapports d'exécution Ansible
 reports/*
@@ -27,3 +26,4 @@ reports/*
 
 __pycache__/
 *.pyc
+

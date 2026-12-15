@@ -1,5 +1,4 @@
 ---
-# Remplacer ces références par les SHA de commit publiés dans GHCR.
-# Une référence immuable de 40 caractères ou un digest @sha256: est obligatoire.
-backend_image: ghcr.io/hacker2025998/platforme-big-data-nosql-backend:REMPLACER_PAR_SHA40
-web_image: ghcr.io/hacker2025998/platforme-big-data-nosql-frontend:REMPLACER_PAR_SHA40
+# Copier ce fichier pour chaque release et remplacer par le SHA complet validé.
+backend_image: ghcr.io/hacker2025998/platforme-big-data-nosql-backend:SHA_DU_COMMIT
+web_image: ghcr.io/hacker2025998/platforme-big-data-nosql-frontend:SHA_DU_COMMIT
